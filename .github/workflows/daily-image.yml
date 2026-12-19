@@ -1,0 +1,117 @@
+name: Daily image
+
+# Rebuilds an unmodified FlareSolverr release every day, so Chromium and the Debian packages
+# in the image get their security updates without waiting for the next release.
+# The source is pinned by commit: a new upstream release is picked up only by editing UPSTREAM_*.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: [".github/workflows/daily-image.yml"]
+
+env:
+  UPSTREAM_VERSION: v3.5.2
+  UPSTREAM_COMMIT: 93125d6ea6956906c8dfa29e169b2dc67d993dc3
+  IMAGE: ghcr.io/tsdaemon/flaresolverr
+
+concurrency:
+  group: daily-image
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  image:
+    if: github.repository == 'tsdaemon/FlareSolverr'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout the pinned upstream release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.UPSTREAM_COMMIT }}
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # No cache is kept between runs, so apt always installs the current packages.
+      - name: Build amd64 for the test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          pull: true
+          load: true
+          platforms: linux/amd64
+          tags: flaresolverr:test
+
+      - name: Test
+        id: test
+        run: |
+          docker run -d --name test -p 127.0.0.1:8191:8191 flaresolverr:test
+          trap 'docker logs test | tail -n 40' EXIT
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8191/health && break; sleep 2; done
+          curl -sf -m 90 -H 'Content-Type: application/json' \
+            -d '{"cmd":"request.get","url":"https://example.com/","maxTimeout":60000}' \
+            http://127.0.0.1:8191/v1 > answer.json
+          jq -e '.status == "ok" and (.solution.response | contains("Example Domain"))' answer.json
+          chromium=$(docker exec test dpkg-query -W -f '${Version}' chromium)
+          latest=$(docker exec -u root test sh -c 'apt-get update -qq && apt-cache policy chromium' | awk '/Candidate:/{print $2}')
+          echo "chromium in image: $chromium, newest in Debian: $latest"
+          test "$chromium" = "$latest"
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          echo "chromium=$chromium" >> "$GITHUB_OUTPUT"
+          echo "Chromium \`$chromium\`, FlareSolverr \`$UPSTREAM_VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ env.UPSTREAM_VERSION }}
+            ${{ env.IMAGE }}:${{ env.UPSTREAM_VERSION }}-${{ steps.test.outputs.date }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.UPSTREAM_COMMIT }}
+            org.opencontainers.image.version=${{ env.UPSTREAM_VERSION }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.description=FlareSolverr ${{ env.UPSTREAM_VERSION }}, rebuilt daily with Chromium ${{ steps.test.outputs.chromium }}
+
+      - name: Attest the build
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  # GitHub disables scheduled workflows after 60 days without repository activity; re-enabling resets that.
+  keepalive:
+    if: github.event_name == 'schedule' && github.repository == 'tsdaemon/FlareSolverr'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/daily-image.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
