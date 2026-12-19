@@ -1,8 +1,9 @@
 name: Daily image
 
-# Rebuilds a FlareSolverr release every day (one Dockerfile fix, no code changes), so Chromium and the Debian packages
+# Rebuilds FlareSolverr every day (one Dockerfile fix, no code changes), so Chromium and the Debian packages
 # in the image get their security updates without waiting for the next release.
-# The source is pinned by commit: a new upstream release is picked up only by editing UPSTREAM_*.
+# The source is pinned by commit: new upstream code is picked up only by editing UPSTREAM_*
+# (version = `git describe --tags` of the commit).
 
 on:
   schedule:
@@ -13,8 +14,8 @@ on:
     paths: [".github/workflows/daily-image.yml"]
 
 env:
-  UPSTREAM_VERSION: v3.5.2
-  UPSTREAM_COMMIT: 93125d6ea6956906c8dfa29e169b2dc67d993dc3
+  UPSTREAM_VERSION: v3.5.2-8-gcc2224b
+  UPSTREAM_COMMIT: cc2224b21e31c09a713eb25690a8e8dcdf50d8d8
   IMAGE: ghcr.io/tsdaemon/flaresolverr
 
 concurrency:
