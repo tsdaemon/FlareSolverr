@@ -1,6 +1,6 @@
 name: Daily image
 
-# Rebuilds an unmodified FlareSolverr release every day, so Chromium and the Debian packages
+# Rebuilds a FlareSolverr release every day (one Dockerfile fix, no code changes), so Chromium and the Debian packages
 # in the image get their security updates without waiting for the next release.
 # The source is pinned by commit: a new upstream release is picked up only by editing UPSTREAM_*.
 
@@ -39,6 +39,14 @@ jobs:
         with:
           ref: ${{ env.UPSTREAM_COMMIT }}
           persist-credentials: false
+
+      # In current Debian /usr/bin/chromedriver is a symlink, and moving only the link breaks the start.
+      # Same change as https://github.com/FlareSolverr/FlareSolverr/pull/1829; drop it once a release has it.
+      - name: Fix the chromedriver path in the Dockerfile
+        run: |
+          sed -i 's#mv /usr/bin/chromedriver chromedriver#mv "$(readlink -f /usr/bin/chromedriver)" chromedriver \&\& rm -f /usr/bin/chromedriver#' Dockerfile
+          git diff --stat
+          grep -q 'readlink -f /usr/bin/chromedriver' Dockerfile
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:

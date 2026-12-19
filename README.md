@@ -1,9 +1,11 @@
 > [!NOTE]
-> **This fork only rebuilds the image.** `ghcr.io/tsdaemon/flaresolverr:latest` is the unmodified
+> **This fork only rebuilds the image.** `ghcr.io/tsdaemon/flaresolverr:latest` is the
 > [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) v3.5.2 release, rebuilt every day so that Chromium and
 > the Debian packages have current security updates (see
-> [#1813](https://github.com/FlareSolverr/FlareSolverr/issues/1813)). No code is changed: the source commit is pinned in
-> [daily-image.yml](.github/workflows/daily-image.yml). Platforms: `linux/amd64`, `linux/arm64`. Each image is
+> [#1813](https://github.com/FlareSolverr/FlareSolverr/issues/1813)). FlareSolverr's code is not changed: the source commit is
+> pinned in [daily-image.yml](.github/workflows/daily-image.yml), which applies one Dockerfile fix, upstream
+> [#1829](https://github.com/FlareSolverr/FlareSolverr/pull/1829), because the release does not start with current Debian
+> packages without it. Platforms: `linux/amd64`, `linux/arm64`. Each image is
 > published only after it passes a test request, and has a build attestation:
 > `gh attestation verify oci://ghcr.io/tsdaemon/flaresolverr:latest --repo tsdaemon/FlareSolverr`.
 > Please report FlareSolverr bugs upstream.
